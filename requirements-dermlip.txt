@@ -1,0 +1,17 @@
+# Environment of the DermLIP steps (features/extract_dermlip_image_features.py, features/compute_concept_scores.py),
+# which import the open_clip code of the Derm1M repository. Python 3.12.
+torch==2.10.0
+torchvision==0.25.0
+timm==1.0.25
+open_clip_torch==3.3.0
+transformers==4.37.2
+huggingface_hub==0.36.2
+safetensors==0.7.0
+ftfy==6.3.1
+regex==2026.2.28
+numpy==2.4.3
+pandas==3.0.1
+scipy==1.17.1
+scikit-learn==1.8.0
+pillow==12.1.1
+tqdm==4.67.3
