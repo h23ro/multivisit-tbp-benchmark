@@ -16,7 +16,7 @@ seven zero-shot concept scores computed with DermLIP, by clinical metadata, or b
 | Folder | What it holds |
 |---|---|
 | `data_prep/` | UQ tile table with lesion timelines, multi-visit table, augmented positives, SDDI1 table |
-| `features/` | PanDerm embeddings (with a check that the checkpoint really loads), DermLIP image features and concept scores, DINOv2 reference features |
+| `features/` | PanDerm embeddings (with a check that the checkpoint really loads), DermLIP image features and concept scores, DINOv2 reference features, unpacking of the released features |
 | `cv/` | Cross-validation cache and folds, training of all neural models, learned baselines, analyses (out-of-fold AUROC, paired tests, model selection, operating points, strata), metadata permutation null, repeatability, tile sheets |
 | `analysis/` | Analyses behind single tables and figures of the paper |
 | `scripts/` | The pipeline as shell scripts, in order, and the paths they use (`env.example.sh`) |
@@ -29,11 +29,17 @@ The configuration of every experiment is in `cv/run_cv.py` (`EXPERIMENTS`, `SETS
 
 The datasets are not redistributed here. Download them from their sources, under their terms:
 
-- **UQ longitudinal TBP dataset** (N. Ghahari et al., *Scientific Data* 12, 1602, 2025):
-  UQ eSpace, https://doi.org/10.48610/a13deaf. The scripts read the `data` folder of the release
+- **UQ longitudinal TBP dataset**: N. Ghahari, L. Caffery, B. Betz-Stablein, A. Mothershaw, D. Jayasinghe,
+  C. Primiero, S. S. Chandra, J. Torrano, H. P. Soyer, and M. Janda, "A longitudinal dataset of tile and
+  corresponding dermoscopic images with metadata for identifying skin cancers," The University of
+  Queensland, 2025, dataset, https://doi.org/10.48610/a13deaf. It is released on UQ eSpace under the terms
+  "Permitted Re-use with Acknowledgement": cite this reference when you use the data or anything derived
+  from it, including the released features. Descriptor: N. Ghahari et al., *Scientific Data* 12, 1602,
+  2025, https://doi.org/10.1038/s41597-025-05880-2. The scripts read the `data` folder of the release
   (`Tile Images`, `Dermoscopic Images`, `Participant's Metadata.xlsx`).
 - **SDDI1**, Repeated Dermoscopic Images of Melanocytic Lesions (University Hospital Basel), ISIC Archive,
-  https://doi.org/10.34970/560760: `metadata.csv` and the images, for the repeatability analysis.
+  https://doi.org/10.34970/560760, CC BY-NC 4.0: `metadata.csv` and the images, for the repeatability
+  analysis.
 - **Derm7pt** (J. Kawahara et al., *IEEE J. Biomed. Health Inform.* 23(2), 2019): `meta/meta.csv` and
   `images/`, for the comparison of the concept scores with expert labels.
 
@@ -83,6 +89,10 @@ bash scripts/03_cv_runs.sh         # all cross-validated runs and their analyses
 bash scripts/04_broad_label.sh     # sensitivity analysis with the broader positive label
 bash scripts/05_analyses.sh        # remaining analyses, Fig. 3 and Fig. 4 (CPU)
 ```
+
+Without a GPU for the image features, download the released features (see "Extracted features") and run
+`bash scripts/01_prepare_data_from_release.sh /path/to/release` in place of `01_prepare_data.sh`; the
+other scripts stay the same. The training in `03_cv_runs.sh` still uses a GPU.
 
 Everything is written under `$TBP_WORK`: `tables/`, `features/`, `cv_cache/` and `cv_runs/`. In
 `cv_runs/`, each configuration `<imbalance>__<cut>` has one folder per experiment with the
@@ -139,21 +149,58 @@ per participant, repeat and fold. `scripts/02_cv_cache.sh` copies `folds.json` i
 
 ## Extracted features
 
-The PanDerm embeddings and concept scores of the UQ tiles will be released separately, as far as the
-licence of the UQ release permits. [Link to be added.]
+The image features of the UQ tiles and SDDI1 images used for the results are the files of release
+[v1.0](https://github.com/h23ro/multivisit-tbp-benchmark/releases/tag/v1.0) (1.34 GB in all):
+
+| File | Size | Content |
+|---|---|---|
+| `panderm_uq.npz` | 669 MB | PanDerm embeddings of the 174,104 UQ tiles of lesions imaged at two or more timepoints |
+| `panderm_uq_aug.npz` | 9.8 MB | PanDerm embeddings of the 2,560 augmented tiles of the high-risk lesions |
+| `panderm_sddi1.npz` | 2.2 MB | PanDerm embeddings of the 585 SDDI1 images |
+| `dermlip_uq.npz`, `dermlip_uq_aug.npz`, `dermlip_sddi1.npz` | 392, 5.7, 1.3 MB | DermLIP concept scores, control prompt scores and image embeddings of the same images |
+| `dinov2_uq.npz`, `dinov2_uq_aug.npz` | 255, 3.7 MB | DINOv2 features of the UQ and augmented tiles |
+| `release_info.json`, `SHA256SUMS` | | Description of the arrays, checksums |
+
+Each file holds `keys`, the image paths relative to the dataset (UQ tiles from `Tile Images/` on,
+augmented tiles and SDDI1 images by file name), and arrays with one row per key; all files of a dataset
+list the same images in the same order. `X` holds the PanDerm embeddings (float32, 1,024 values) or the
+DINOv2 features (384 values). The DermLIP files hold `concepts_v1` (the seven concept scores of the
+paper's tables, float64), `concepts_v2` (corrected "streaks" terms), `prompts_random_0` to `_4` and
+`prompts_nonderm_0` to `_4` (control prompts), each with the seven columns in the order of "Concept
+scores", and `dermlip_embedding` (512 values). For the UQ and augmented tiles, `concepts_v1` holds the
+values of the cross-validation input tables, which `features/compute_concept_scores.py` reproduces to
+within 6e-6. The 32 tiles that the UQ table lists but the UQ release lacks have no features.
+
+To use them, download the files into one folder, for example with
+`gh release download v1.0 --repo h23ro/multivisit-tbp-benchmark --dir release`, and run
+`bash scripts/01_prepare_data_from_release.sh release` in place of `01_prepare_data.sh`. The script checks
+the files against `SHA256SUMS`, builds the tables from the UQ and SDDI1 releases, and writes, with
+`features/unpack_release.py`, the feature files that the GPU steps of `01_prepare_data.sh` write, under
+your own image paths. The cross-validation cache built from them by `02_cv_cache.sh`, and every feature
+group the runs read, are identical to those behind the results of the paper. Derm7pt is not in the
+release, because its images are distributed under their own
+terms: `analysis/derm7pt_check.py` needs its scores from steps 6 and 7 of `01_prepare_data.sh`, and
+`05_analyses.sh` skips it without them.
+
+The features are derived from the UQ dataset and SDDI1 and were computed with PanDerm (CC BY-NC-ND 4.0)
+and DermLIP (CC BY-NC 4.0). They are released under CC BY-NC 4.0, for non-commercial research. If you
+use them, please cite the paper, the UQ dataset (see "Data") and the models.
 
 ## Notes
 
 - Training on the GPU is not bit-for-bit deterministic, so reruns give slightly different values.
 - Lesions are linked across visits by the release's "Corresponding_LesionID_for_next_*" columns
-  (`data_prep/build_uq_table.py`); 144 exact duplicate table rows and the 32 tiles missing in the release
-  are removed when the cache is built.
+  (`data_prep/build_uq_table.py`); the 144 tiles that the table lists twice (the merge with the
+  embeddings in `data_prep/build_final_uq_dataset.py` repeats them further) and the 32 tiles missing in
+  the release are removed when the cache is built.
 
 ## License
 
-The code in this repository is released under the Apache License 2.0 (`LICENSE`). The datasets, model
-weights and third-party code it uses keep their own licences.
+The code in this repository is released under the Apache License 2.0 (`LICENSE`). The feature files
+of the release are released under CC BY-NC 4.0 (see "Extracted features"). The datasets, model weights
+and third-party code it uses keep their own licences.
 
 ## Citation
 
-If you use this code, please cite the paper above (the full reference will be added on publication).
+If you use this code or the released features, please cite the paper above (the full reference will be
+added on publication) and the UQ dataset (see "Data").

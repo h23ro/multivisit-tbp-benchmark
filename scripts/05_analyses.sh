@@ -14,7 +14,11 @@ $PY cv/repeatability_icc.py --sddi1-table $W/tables/final_sddi1.csv --sddi1-pand
 $PY cv/metadata_null_cv.py $A --out $W/cv_runs/metadata_null
 # Logistic-regression coefficients of the concept models (Table 16) and agreement with Derm7pt expert labels
 $PY analysis/coefficient_summary.py
-$PY analysis/derm7pt_check.py
+if [ -f "$S/derm7pt/concepts_v1__openai.npz" ]; then
+  $PY analysis/derm7pt_check.py
+else  # not in the feature release: compute the Derm7pt scores with steps 6 and 7 of 01_prepare_data.sh
+  echo "skipped analysis/derm7pt_check.py: no Derm7pt scores in $S/derm7pt"
+fi
 # Post-diagnosis visits: tile sheets, change between visits, gain without the most changed positives (Section IV-G)
 $PY cv/positive_tile_sheets.py --cache $W/cv_cache --out $W/cv_runs/tile_sheets
 $PY analysis/change_scores.py

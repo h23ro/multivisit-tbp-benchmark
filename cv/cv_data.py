@@ -14,6 +14,7 @@ folds:  python cv_data.py folds --cache cache_dir --out folds.json [--n-splits 5
 Definitions:
   - eligible lesion: an original lesion with at least 2 distinct timepoints;
   - one visit per lesion and timepoint (first row after sorting by timepoint, visit_number, Uniqie_ID);
+    an augmented visit is the transform of the tile of that visit;
   - target: high-risk diagnosis (HIGH_RISK_LABELS) at any visit of the lesion;
   - 39 metadata features from data_prep/clean_dataset.py (cohort and study arm excluded);
   - exact duplicate table rows are dropped; tiles without an image are excluded.
@@ -221,10 +222,22 @@ def build_cache(initial_csv: Path, final_csv: Path, out: Path) -> Dict[str, obje
     keep = is_aug & fin["base_lesion_id"].isin(pos_ids)
     aug = fin.loc[keep, ["Participant_Number", "lesion_id", "base_lesion_id", "timepoint", "image_path"] + CONCEPT_COLS].copy()
     aug["_emb_idx"] = np.flatnonzero(keep.to_numpy())
-    aug = (aug.sort_values(["lesion_id", "timepoint"], kind="stable")
+    # a visit with several tiles of the lesion has several augmented tiles: keep the transform of the tile of
+    # the original visit (augment_positives.py names it <tile name>__<transform><extension>)
+    orig_tile = dict(zip(zip(df["lesion_id"], df["timepoint"]), df["image_key"].map(lambda k: k.rsplit("/", 1)[-1])))
+
+    def other_tile(lesion: str, base: str, timepoint: object, path: object) -> bool:
+        name = orig_tile.get((base, timepoint))
+        if name is None:
+            return True
+        stem, ext = os.path.splitext(name)
+        return image_key(path).rsplit("/", 1)[-1] != f"{stem}__{lesion[len(base) + 2:]}{ext}"
+
+    aug["_other_tile"] = [other_tile(*r) for r in zip(aug["lesion_id"], aug["base_lesion_id"], aug["timepoint"], aug["image_path"])]
+    aug = (aug.sort_values(["lesion_id", "timepoint", "_other_tile"], kind="stable")
               .drop_duplicates(subset=["lesion_id", "timepoint"], keep="first").reset_index(drop=True))
     aug_emb = fin_emb[aug["_emb_idx"].to_numpy()]
-    aug = aug.drop(columns=["_emb_idx"])
+    aug = aug.drop(columns=["_emb_idx", "_other_tile"])
     aug["Participant_Number"] = aug["Participant_Number"].astype(str)
     aug["image_key"] = aug["image_path"].map(image_key)
     key = df.set_index(["lesion_id", "timepoint"])["row"]

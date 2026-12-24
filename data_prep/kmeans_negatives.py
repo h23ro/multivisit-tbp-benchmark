@@ -3,8 +3,9 @@
 
 Every benign lesion is described by its mean PanDerm embedding (reduced by PCA) and its mean concept scores
 (standardized); MiniBatchKMeans with N_CENTROIDS clusters runs on these vectors, and the real lesion nearest
-to each centroid is kept with all its tiles. All tiles of the positive lesions are kept. Writes
-balanced_sample_<i>.csv (identical copies) and undersampling_summary.txt to --output_dir.
+to each centroid is kept with all its tiles. All tiles of the positive lesions are kept. Tiles without an
+embedding (the images missing from the UQ release) are left out. Writes balanced_sample_<i>.csv (identical
+copies) and undersampling_summary.txt to --output_dir.
 
 The cross-validated protocol (cv/run_cv.py, --imbalance kmeans_aug) repeats this selection on the training
 lesions of every fold; this script gives the table from which the augmented positives are made
@@ -121,6 +122,11 @@ def main(input_path, output_dir, n_centroids):
     # load the data
     print(f"\n[1/5] Loading dataset: {input_path}")
     df = pd.read_csv(input_path, low_memory=False, encoding="latin-1")
+    # tiles without an embedding (images missing from the release) cannot be described: leave them out
+    no_embedding = df[EMBEDDING_COL].isna()
+    if no_embedding.any():
+        print(f"  Rows without an embedding (image missing), left out: {int(no_embedding.sum())}")
+        df = df[~no_embedding].reset_index(drop=True)
 
     n_malign_rows = (df[TARGET_COL] != "benign").sum()
     n_benign_rows = (df[TARGET_COL] == "benign").sum()
